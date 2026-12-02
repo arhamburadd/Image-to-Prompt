@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.analysis.base import STRUCTURED_INSTRUCTION_VERSION
 from app.analysis.providers import ALLOWED_LOCAL_VLMS, VLM_PROVIDER_NAMES, get_vlm_provider
 from app.api import serializers as S
 from app.api.deps import DB, get_or_404
@@ -117,6 +118,7 @@ def system(db: Session = DB) -> dict[str, Any]:
                    for s in MODEL_REGISTRY.values()],
         "metrics": metrics,
         "lora_adapters": _lora_adapters(),
+        "analysis_instruction_version": STRUCTURED_INSTRUCTION_VERSION,
         "templates": [{"id": t.id, "description": t.description} for t in TEMPLATES.values()],
         "jobs": {k: counts.get(k, 0) for k in ("queued", "running", "succeeded", "failed", "cancelled")},
         "workers": workers, "gpu_worker_online": any(w["online"] for w in workers),
@@ -266,6 +268,7 @@ def list_jobs(status: str | None = None, limit: int = 100, db: Session = DB) -> 
 
 @router.post("/jobs/{jid}/cancel")
 def cancel(jid: str, db: Session = DB) -> dict[str, Any]:
+    get_or_404(db, Job, jid)  # a missing job is 404, not a state conflict
     try:
         j = queue.cancel_job(db, jid)
     except queue.JobError as e:
@@ -276,6 +279,7 @@ def cancel(jid: str, db: Session = DB) -> dict[str, Any]:
 
 @router.post("/jobs/{jid}/retry")
 def retry(jid: str, db: Session = DB) -> dict[str, Any]:
+    get_or_404(db, Job, jid)
     try:
         j = queue.retry_job(db, jid)
     except queue.JobError as e:

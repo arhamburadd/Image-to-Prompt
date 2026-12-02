@@ -1,11 +1,11 @@
-import { Check, Lightbulb, Play, Square, Trophy, X } from "lucide-react";
+import { Check, Lightbulb, Loader2, Play, Square, Trophy, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceDot, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { defaultParams, GenParamsForm } from "../components/GenParamsForm";
 import { PromptDiffView, versionLabel } from "../components/PromptBits";
 import { Card, Empty, ErrorText, Field, ImageFrame, Notice, Pill, StatusBadge } from "../components/ui";
 import { WithReconstruction } from "../components/WithReconstruction";
-import { useApi } from "../hooks/useApi";
+import { PENDING, useApi } from "../hooks/useApi";
 import { PageHeader } from "../layouts/AppLayout";
 import { AXIS_TEXT, GRID, SINGLE_SERIES, TOOLTIP_STYLE } from "../lib/chart";
 import { fmtNum } from "../lib/format";
@@ -105,6 +105,10 @@ function SessionView({ r, s, reload }: { r: Reconstruction; s: RefinementSession
   const baseline = s.iterations[0];
   const pending = s.iterations.some((i) => ["proposed", "generating", "scoring", "approved"].includes(i.status));
   const genById = new Map(r.generations.map((g) => [g.id, g]));
+  // Proposals compare the reference with a description of the best image; until that exists there is nothing to
+  // compare (the page keeps polling while it is pending, so the button enables itself).
+  const bestImage = best?.generation_id ? genById.get(best.generation_id)?.output_image?.id : undefined;
+  const describing = !!bestImage && r.analyses.some((a) => a.image_id === bestImage && a.mode === "structured" && PENDING.has(a.status));
   const chart = scored.map((i) => ({ iteration: i.iteration, score: i.optimization_score }));
   const executed = s.iterations.filter((i) => i.iteration > 0 && !["proposed", "rejected"].includes(i.status)).length;
 
@@ -115,7 +119,7 @@ function SessionView({ r, s, reload }: { r: Reconstruction; s: RefinementSession
         actions={<>
           {s.status === "active" && <>
             <select className="input w-auto py-1.5" value={maxEdits} onChange={(e) => setMaxEdits(Number(e.target.value))}>{[1, 2, 3, 5].map((n) => <option key={n} value={n}>{n} edit{n > 1 ? "s" : ""}/proposal</option>)}</select>
-            <button className="btn-primary" disabled={pending || !best} onClick={() => act(() => api.propose(s.id, maxEdits))}><Lightbulb className="h-4 w-4" />Propose next</button>
+            <button className="btn-primary" disabled={pending || !best || describing} onClick={() => act(() => api.propose(s.id, maxEdits))} title={describing ? "Waiting for the description of the generated image, which the proposal compares with your photo" : undefined}>{describing ? <><Loader2 className="h-4 w-4 animate-spin" />Describing the generated image…</> : <><Lightbulb className="h-4 w-4" />Propose next</>}</button>
             <button className="btn-danger" onClick={() => act(() => api.stopRefinement(s.id))}><Square className="h-4 w-4" />Stop</button>
           </>}
         </>}>
@@ -172,6 +176,9 @@ function IterationCard({ it, best, imageUrl, onApprove, onReject }: {
         </div>
         {!it.proposal?.baseline && edits.length > 0 && <p className="text-xs text-slate-500"><Pill tone="accent">rule-based suggestion</Pill> Derived from VLM analyses of the reference and the generated image. Not evidence of improvement until generated and independently evaluated.</p>}
         {it.proposal?.rationale && <p className="text-sm text-slate-400">{it.proposal.rationale}{it.proposal.base_iteration !== undefined && ` Based on iteration ${it.proposal.base_iteration}.`}</p>}
+        {(it.proposal?.proposed_edits?.length ?? 0) > edits.length && (
+          <p className="text-xs text-amber-200/80">You approved {edits.length} of the {it.proposal!.proposed_edits!.length} proposed edits; only the approved ones are shown and were applied.</p>
+        )}
         {edits.length > 0 && (
           <ul className="space-y-1.5">
             {edits.map((e, i) => (
@@ -184,6 +191,11 @@ function IterationCard({ it, best, imageUrl, onApprove, onReject }: {
               </li>
             ))}
           </ul>
+        )}
+        {!!it.proposal?.skipped_ineffective?.length && (
+          <p className="text-xs text-slate-500" title="These rules fired, but none of these edits would change what the image model reads (already in place, past the 77-token CLIP window, or a negative prompt while guidance is off).">
+            Skipped (no effect on the image): {it.proposal.skipped_ineffective.map((e) => `${e.op} ${e.field} → ${e.value}`).join(" · ")}
+          </p>
         )}
         {it.proposal?.rejection_reason && <p className="text-xs text-slate-500">Rejected: {it.proposal.rejection_reason}</p>}
         {it.status === "proposed" && (

@@ -83,11 +83,10 @@ class DiffusersRunner:
         self.device = select_device(device).device
         self.dtype = dtype_for(self.device, "diffusion")
         kwargs: dict[str, Any] = {"torch_dtype": self.dtype, "use_safetensors": True}
-        # fp16 weight files halve download size and load memory. They are also used for fp32 CPU inference
-        # (upcast on load); the original CUDA behaviour (fp32 files for SD 1.5) is preserved.
-        self.weights_variant = None
-        if not (self.device == "cuda" and self.spec.family == "sd15"):
-            self.weights_variant = "fp16"
+        # fp16 weight files halve download size and load memory (and are what scripts/download_models.py fetches).
+        # They are also used for fp32 CPU inference (upcast on load). On CUDA, SD 1.5 used to load the fp32 files;
+        # cast to fp16 they are bit-identical to the fp16 files (checked on the text encoder: 197/197 tensors).
+        self.weights_variant = "fp16"
         try:
             self.pipe = AutoPipelineForText2Image.from_pretrained(self.spec.hf_id, variant=self.weights_variant,
                                                                   **kwargs)
@@ -104,8 +103,9 @@ class DiffusersRunner:
             self.pipe.enable_model_cpu_offload()
         else:
             self.pipe.to(self.device)
-        if self.spec.family == "sdxl":
-            self.pipe.enable_vae_slicing()
+        if self.spec.family == "sdxl":  # newer diffusers moved slicing from the pipeline to the VAE
+            vae = self.pipe.vae
+            (vae.enable_slicing if hasattr(vae, "enable_slicing") else self.pipe.enable_vae_slicing)()
         # Attention slicing lowers peak memory on unified-memory Macs at a small speed cost (diffusers' advice
         # for machines with < 64 GB). "auto" enables it on MPS only.
         self.attention_slicing = s.attention_slicing == "on" or (s.attention_slicing == "auto" and self.device == "mps")

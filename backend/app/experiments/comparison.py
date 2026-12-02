@@ -3,7 +3,7 @@
 Conditions
 ----------
 * ``A_caption``     plain VLM caption
-* ``D_detailed``    detailed prose prompt (``natural_v1`` template over the same structured attributes)
+* ``D_detailed``    detailed prose prompt (``natural_v2``, earlier ``natural_v1``, over the same structured attributes)
 * ``B_structured``  structured, validated tag prompt
 * ``C_refined``     iterative refinement started from a prompt (usually B)
 

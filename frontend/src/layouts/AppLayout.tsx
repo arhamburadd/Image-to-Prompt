@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import {
-  Beaker, BookOpen, Columns3, FlaskConical, GraduationCap, Menu, X, Gauge, ImagePlus, Lightbulb, MonitorPlay, Repeat2, ScanSearch, Sparkles, Wand2,
+  ArrowLeft, Beaker, BookOpen, Columns3, FlaskConical, GraduationCap, Menu, X, Gauge, ImagePlus, Lightbulb, MonitorPlay, Repeat2, ScanSearch, Sparkles, Wand2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
@@ -12,8 +12,9 @@ import { useApi } from "../hooks/useApi";
 import { api } from "../services/api";
 
 const NAV = [
+  { group: "Simple mode", items: [{ to: "/", label: "← Guided workflow", icon: ArrowLeft }] },
   { group: "Lab", items: [
-    { to: "/", label: "Overview", icon: Gauge },
+    { to: "/overview", label: "Overview", icon: Gauge },
     { to: "/new", label: "New Reconstruction", icon: ImagePlus },
   ] },
   { group: "Pipeline", items: [

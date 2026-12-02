@@ -42,7 +42,7 @@ export function OverviewPage() {
         ))}
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-3">
+      <div className="grid gap-6 xl:grid-cols-3 [&>*]:min-w-0">
         <Card title="Compute & providers" subtitle="Availability is checked live; unavailable stages are refused, never simulated." className="xl:col-span-1">
           {s ? (
             <div className="space-y-4 text-sm">
@@ -94,7 +94,7 @@ export function OverviewPage() {
         <Card title="Reconstructions" subtitle="Reference images under study" className="xl:col-span-3"
           actions={<Link to={{ pathname: "/new", search }} className="btn-primary">New reconstruction</Link>}>
           {recons.data?.length ? (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
               {recons.data.slice(0, 9).map((r) => (
                 <button key={r.id} onClick={() => setActiveId(r.id)} className="group flex gap-3 rounded-lg border border-ink-700 bg-ink-850 p-2.5 text-left transition hover:border-accent-500/50">
                   <img src={r.image.url} alt="" className="h-16 w-16 shrink-0 rounded-md object-cover" />
@@ -109,7 +109,7 @@ export function OverviewPage() {
           ) : <Empty title="No reconstructions yet">Upload a reference image to begin.</Empty>}
         </Card>
 
-        <Card title="Job queue" subtitle="Work dispatched to the inference worker" className="xl:col-span-3" pad={false}>
+        <Card title="Job queue" subtitle="Work dispatched to the inference worker" className="min-w-0 xl:col-span-3" pad={false}>
           {jobs.data?.length ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

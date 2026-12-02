@@ -68,6 +68,30 @@ def test_prompt_versions_preserve_original_and_validated(client, recon):
     assert any(o["op"] == "insert" for o in d["positive"])
 
 
+def test_edited_caption_becomes_new_version(client, recon):
+    a = client.post(f"/api/reconstructions/{recon['id']}/analyses/manual",
+                    json={"caption": "a red bicycle", "annotator": "test"}).json()
+    cap = client.post(f"/api/reconstructions/{recon['id']}/prompts/from-analysis",
+                      json={"analysis_id": a["id"], "template_id": "caption_v1"}).json()[0]
+    e = client.post(f"/api/reconstructions/{recon['id']}/prompts", json={
+        "parent_id": cap["id"], "attributes": cap["attributes"], "template_id": "caption_v1",
+        "positive_override": "a red bicycle against a brick wall"})
+    assert e.status_code == 201, e.text
+    e = e.json()
+    assert e["source"] == "edited" and e["positive"] == "a red bicycle against a brick wall"
+    assert e["analysis_id"] == a["id"] and e["template_id"] == "caption_v1"
+
+
+def test_unknown_template_and_missing_job_are_rejected(client, recon):
+    a = client.post(f"/api/reconstructions/{recon['id']}/analyses/manual",
+                    json={"caption": "a red bicycle", "annotator": "test"}).json()
+    r = client.post(f"/api/reconstructions/{recon['id']}/prompts/from-analysis",
+                    json={"analysis_id": a["id"], "template_id": "nope"})
+    assert r.status_code == 422  # a caption analysis used to ignore the bad template and return 201
+    assert client.post(f"/api/jobs/{'0' * 32}/cancel").status_code == 404
+    assert client.post(f"/api/jobs/{'0' * 32}/retry").status_code == 404
+
+
 def test_preview_flags_contradictions(client):
     r = client.post("/api/prompts/preview",
                     json={"attributes": dict(FIXTURE_ATTRIBUTES, lighting="moonlit night")}).json()
@@ -231,6 +255,21 @@ def test_lease_expiry_requeues_interrupted_job(client, recon, worker_token):
     assert again["id"] == job["id"] and again["attempts"] == 2
     worker_complete_generate(client, worker_token, again)
     assert client.get(f"/api/generations/{g['id']}").json()["status"] == "completed"
+
+
+def test_restarted_worker_gets_its_interrupted_job_back_at_once(client, recon, worker_token):
+    # Owner report: after an app restart the refinement page said "Still describing the generated image" for minutes —
+    # the job was held by the killed worker until its 5-minute lease ran out.
+    from tests.conftest import ADMIN
+
+    _, pvs = manual_prompts(client, recon["id"])
+    client.post(f"/api/reconstructions/{recon['id']}/generations", json={"prompt_version_id": pvs[1]["id"]})
+    job = client.post("/api/worker/jobs/claim", json={}, headers=W(worker_token)).json()
+    new = client.post("/api/worker/register", headers={"X-Admin-Token": ADMIN}, json={"name": "test-worker"}).json()
+    again = client.post("/api/worker/jobs/claim", json={}, headers=W(new["token"])).json()
+    assert again["id"] == job["id"] and again["attempts"] == 2
+    other = client.post("/api/worker/register", headers={"X-Admin-Token": ADMIN}, json={"name": "another-worker"}).json()
+    assert client.post("/api/worker/jobs/claim", json={}, headers=W(other["token"])).status_code == 204  # not stolen
 
 
 def test_cancel_job(client, recon, worker_token):

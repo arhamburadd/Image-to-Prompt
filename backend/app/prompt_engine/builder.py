@@ -4,7 +4,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from app.prompt_engine.schema import ImageAttributes
-from app.prompt_engine.templates import TEMPLATES, join_segments, render_segments
+from app.prompt_engine.templates import TEMPLATES, fit_segments, join_segments, render_segments
 from app.prompt_engine.validator import (
     Issue,
     ValidationReport,
@@ -31,6 +31,7 @@ class BuiltPrompt(BaseModel):
     segments: list[dict[str, str]]
     validation: ValidationReport
     attributes: ImageAttributes
+    dropped_segments: list[dict[str, str]] = []  # v2 templates: parts left out to fit the CLIP window
 
 
 def style_negatives(attrs: ImageAttributes) -> list[str]:
@@ -48,8 +49,15 @@ def negative_terms_for(attrs: ImageAttributes, template_id: str) -> list[str]:
 
 
 def validate(attrs: ImageAttributes, template_id: str, positive: str, segments_text: list[str],
-             segments_field: list[str], negative_terms: list[str], token_limit: int = 77) -> ValidationReport:
+             segments_field: list[str], negative_terms: list[str], token_limit: int = 77,
+             dropped: list[dict[str, str]] | None = None) -> ValidationReport:
     issues: list[Issue] = []
+    if dropped:
+        issues.append(Issue(
+            code="length.trimmed", severity="info", fields=sorted({d["field"] for d in dropped}),
+            terms=[d["text"] for d in dropped],
+            message="Left out to fit the 75-token CLIP window (lowest priority first): "
+                    + "; ".join(d["text"] for d in dropped)))
     if not attrs.subject.strip() and template_id != "caption_v1":
         issues.append(Issue(code="missing.subject", severity="error", fields=["subject"],
                             message="No main subject — the prompt has nothing to anchor on."))
@@ -86,15 +94,16 @@ def build_prompt(attrs: ImageAttributes, template_id: str = "structured_v1", cap
         segs_text, segs_field = [caption.strip()], ["caption"]
         positive = caption.strip()
     else:
-        segs = render_segments(attrs, template)
+        segs, dropped = fit_segments(render_segments(attrs, template), template)
         segs_text, segs_field = [s.text for s in segs], [s.field for s in segs]
         positive = join_segments(segs, template)
+    dropped_d = [{"field": d.field, "text": d.text} for d in dropped] if template_id != "caption_v1" else []
     neg_terms = negative_terms_for(attrs, template_id) if template_id != "caption_v1" else list(template.base_negative)
-    report = validate(attrs, template_id, positive, segs_text, segs_field, neg_terms)
+    report = validate(attrs, template_id, positive, segs_text, segs_field, neg_terms, dropped=dropped_d)
     return BuiltPrompt(
         template_id=template_id, positive=positive, negative=", ".join(neg_terms), negative_terms=neg_terms,
         segments=[{"field": f, "text": t} for f, t in zip(segs_field, segs_text, strict=True)],
-        validation=report, attributes=attrs,
+        validation=report, attributes=attrs, dropped_segments=dropped_d,
     )
 
 
@@ -108,7 +117,8 @@ def build_validated(attrs: ImageAttributes, template_id: str = "structured_v1") 
     neg = [t for t in fix.negative_terms if not contains_phrase(rebuilt.positive, t)]
     segs_text = [s["text"] for s in rebuilt.segments]
     segs_field = [s["field"] for s in rebuilt.segments]
-    report = validate(fix.attrs, template_id, rebuilt.positive, segs_text, segs_field, neg)
+    report = validate(fix.attrs, template_id, rebuilt.positive, segs_text, segs_field, neg,
+                      dropped=rebuilt.dropped_segments)
     report.fixes_applied = fix.applied
     validated = rebuilt.model_copy(update={"negative": ", ".join(neg), "negative_terms": neg, "validation": report})
     return original, validated

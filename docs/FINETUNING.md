@@ -69,9 +69,33 @@ AdamW, bf16 frozen UNet + fp32 LoRA on MPS. Validation: 48 val images, fixed noi
 **Reading.** Both runs reduce validation loss by only ~0.5 %, and the stronger configuration (5× learning rate, 2× rank)
 ends at the same value. ε-prediction loss is dominated by irreducible noise, so small changes are normal, but these
 runs give **no evidence yet** that the adapters change generation meaningfully. Whether they do must be decided by the
-test-split evaluation below, which has **not been run yet** (the evaluator is implemented and unit-tested only).
+test-split evaluation below.
 
-**Evaluation results:** _not yet measured._ Run `python -m app.finetune.evaluate --run <run> --n 40` for each run.
+### Test-split evaluation (measured 2026-11-17, Windows 11, RTX 5060 Laptop 8 GB, CUDA)
+
+`python -m app.finetune.evaluate --run <run> --n 40`: the first 40 items of the test manifest (sorted; not selected
+by outcome), SD 1.5 fp16, 30 steps, CFG 7.5, 512², seed 1000 + item index, same seed/prompt for base and LoRA,
+safety checker kept. Training ran on MPS; evaluation ran on CUDA (the adapters load unchanged). Pairs where either image
+was blacked out by the safety checker are excluded (r8: 1 base image → n = 39; r16: 1 base + 1 LoRA → n = 38).
+Generation took 460 s (r8) and 381 s (r16) for 80 images. Full per-item results: `backend/data/finetune/runs/<run>/eval/`.
+
+| Run | Metric | LoRA better / worse | Mean base | Mean LoRA | Mean diff (LoRA − base) | SD of diffs |
+|---|---|---|---|---|---|---|
+| `sd15-ddb-r8-v1` | CLIP-L/14 ↑ | 23 / 16 | 0.7948 | 0.8002 | +0.0054 | 0.0538 |
+| | DINOv2 ↑ | 22 / 17 | 0.5581 | 0.5897 | +0.0316 | 0.1607 |
+| | SSIM ↑ | 19 / 20 | 0.2527 | 0.2541 | +0.0014 | 0.0422 |
+| | LPIPS ↓ | 20 / 19 | 0.7388 | 0.7462 | +0.0074 (worse) | 0.0427 |
+| `sd15-ddb-r16-v2` | CLIP-L/14 ↑ | 25 / 13 | 0.7973 | 0.8051 | +0.0078 | 0.0414 |
+| | DINOv2 ↑ | 23 / 15 | 0.5553 | 0.5943 | +0.0390 | 0.1547 |
+| | SSIM ↑ | 16 / 22 | 0.2572 | 0.2532 | −0.0040 (worse) | 0.0408 |
+| | LPIPS ↓ | 19 / 19 | 0.7405 | 0.7524 | +0.0119 (worse) | 0.0415 |
+
+**Reading.** Semantic metrics (CLIP, DINOv2) lean towards the LoRA, pixel/perceptual metrics (SSIM, LPIPS) do not, and
+every mean difference is small relative to its spread: |mean/SD| ≤ 0.29, paired |t| ≤ 1.8 for all eight comparisons
+(largest: r16 LPIPS, t ≈ 1.8 in the *worse* direction; r16 DINOv2, t ≈ 1.6 in the better direction). With
+n = 38–39 this is **no evidence of an improvement**; it is consistent with the ~0.5 %
+validation-loss change. References are SD 1.x outputs, not photographs (see above), so even a clear win here would not
+show better reconstruction of real images. One evaluation seed per item; no multiple-comparison correction.
 
 The final adapters, configs and logs of both runs are shared in `experiments/finetune/` (≈ 19 MB; import with
 `python scripts/finetune_artifacts.py import`). DiffusionDB images are not in git; the split manifests are, so the

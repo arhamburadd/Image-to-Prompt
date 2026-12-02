@@ -29,7 +29,7 @@ from app.database.models import (
     utcnow,
 )
 from app.evaluation.metrics import DEFAULT_EVALUATION_METRICS, METRICS
-from app.generation.base import GenerationParams
+from app.generation.base import MODEL_REGISTRY, GenerationParams
 from app.prompt_engine.schema import ImageAttributes
 from app.refinement.policy import decide
 from app.refinement.proposer import Edit, Proposal, apply_edits, propose
@@ -188,13 +188,26 @@ def create_proposal(db: Session, s: RefinementSession, max_edits: int = 3) -> Re
                                               Analysis.status == "completed").order_by(Analysis.created_at.desc()))
         if ga and ga.result:
             gen_attrs = ImageAttributes.model_validate(ga.result)
+        elif db.scalar(select(Analysis).where(Analysis.image_id == gen.output_image_id, Analysis.mode == "structured",
+                                              Analysis.status.in_(("pending", "queued", "running")))):
+            # Proposing now would compare against nothing and wrongly report "no discrepancy".
+            raise RefinementError("Still describing the generated image (needed to compare it with your photo) — "
+                                  "try again in a few seconds.")
     excluded: set[str] = set()
     for i in s.iterations:
         for e in (i.proposal or {}).get("edits", []):
             if i.status == "rejected" or i.status in ("scored", "failed", "generating", "scoring"):
                 excluded.add(Edit.model_validate(e).signature())
+    gp = (s.generation_config or {}).get("params") or {}
+    cfg = gp.get("cfg_scale")
+    if cfg is None and gp.get("model_key") in MODEL_REGISTRY:
+        cfg = MODEL_REGISTRY[gp["model_key"]].default_cfg
     p: Proposal = propose(_reference_attributes(db, s), ImageAttributes.model_validate(best_pv.attributes),
-                          best_pv.template_id, gen_attrs, excluded, max_edits)
+                          best_pv.template_id, gen_attrs, excluded, max_edits,
+                          negative_prompt_used=cfg is None or cfg > 1.0)  # the generator drops it at guidance <= 1
+    if not p.edits:  # an empty proposal can be neither approved nor usefully rejected (it would come back unchanged)
+        raise RefinementError(f"Nothing left to try. {p.rationale} Stop the session, or start a new one from a "
+                              "different prompt.")
     it = RefinementIteration(session_id=s.id, iteration=max(i.iteration for i in s.iterations) + 1, status="proposed",
                              proposal=p.model_dump() | {"base_prompt_version_id": best_pv.id,
                                                         "base_iteration": best.iteration})

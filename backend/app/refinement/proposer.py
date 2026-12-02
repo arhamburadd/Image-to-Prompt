@@ -1,8 +1,12 @@
-"""Rule-based refinement proposer (``rules_v1``).
+"""Rule-based refinement proposer (``rules_v2``).
 
 Compares the reference image's analysis with an analysis of the *generated* image (when available) and
 proposes small, explainable attribute edits. It never claims an improvement — it only proposes; the
 optimisation metric decides after generation.
+
+v2 (2026-11-17) adds one filter to the v1 rules: an edit is only proposed if it changes the part of the positive or
+negative prompt that the text encoder actually reads. CLIP reads 75 tokens; v1 often removed or appended terms past
+that point, so an approved iteration regenerated a pixel-identical image (same seed, same effective prompt).
 """
 from __future__ import annotations
 
@@ -12,9 +16,12 @@ from pydantic import BaseModel
 
 from app.prompt_engine.builder import build_prompt
 from app.prompt_engine.schema import ImageAttributes
-from app.prompt_engine.validator import canonical_phrase
+from app.prompt_engine.validator import TOKEN_RE, canonical_phrase
 
-PROPOSER_ID = "rules_v1"
+PROPOSER_ID = "rules_v2"
+# approx_clip_tokens under-counts the real CLIP BPE count by up to ~5 on this project's prompts, so only the first
+# 70 approximate tokens are treated as certainly inside CLIP's 75 usable positions.
+READ_WINDOW = 70
 LIST_FIELDS = ("secondary_objects", "colors", "materials", "textures", "extra_positive", "extra_negative")
 TEXT_FIELDS = ("subject", "composition", "camera_angle", "lighting", "background", "art_style")
 
@@ -36,6 +43,19 @@ class Proposal(BaseModel):
     edits: list[Edit]
     rationale: str
     used_generated_analysis: bool
+    skipped_ineffective: list[Edit] = []
+
+
+def _read_part(text: str) -> str:
+    return " ".join(TOKEN_RE.findall(text)[:READ_WINDOW]).lower()
+
+
+def _changes_what_is_read(current: ImageAttributes, template: str, edit: Edit, negative_prompt_used: bool) -> bool:
+    before = build_prompt(current, template)
+    after = build_prompt(current, edit.value) if edit.op == "template" else build_prompt(apply_edits(current, [edit]), template)
+    # With guidance <= 1 (e.g. SD-Turbo) the negative prompt is not used at all, so negative-only edits change nothing.
+    return (_read_part(before.positive) != _read_part(after.positive)
+            or (negative_prompt_used and _read_part(before.negative) != _read_part(after.negative)))
 
 
 def _matches(name: str, pool: list[str]) -> bool:
@@ -85,7 +105,8 @@ def apply_edits(attrs: ImageAttributes, edits: list[Edit]) -> ImageAttributes:
 
 
 def propose(reference: ImageAttributes, current: ImageAttributes, current_template: str,
-            generated: ImageAttributes | None, excluded: set[str], max_edits: int = 3) -> Proposal:
+            generated: ImageAttributes | None, excluded: set[str], max_edits: int = 3,
+            negative_prompt_used: bool = True) -> Proposal:
     cands: list[Edit] = []
     gen_entities = [generated.subject, *generated.secondary_objects] if generated else []
     ref_entities = [reference.subject, *reference.secondary_objects]
@@ -146,12 +167,16 @@ def propose(reference: ImageAttributes, current: ImageAttributes, current_templa
                 break
 
     chosen: list[Edit] = []
+    skipped: list[Edit] = []
     seen: set[str] = set()
     for e in cands:
         sig = e.signature()
         if sig in excluded or sig in seen:
             continue
         seen.add(sig)
+        if not _changes_what_is_read(current, current_template, e, negative_prompt_used):
+            skipped.append(e)
+            continue
         chosen.append(e)
         if len(chosen) >= max_edits:
             break
@@ -160,7 +185,17 @@ def propose(reference: ImageAttributes, current: ImageAttributes, current_templa
         rationale = f"{len(chosen)} edit(s) from rule set {PROPOSER_ID}" + (
             " using an analysis of the generated image." if generated else
             " (structural rules only — no analysis of the generated image is available yet).")
+    elif skipped:
+        rationale = (f"No effective edit: {len(skipped)} rule(s) fired, but none would change what the image model "
+                     "reads (the change is already in place, falls past the CLIP 77-token window, or is a negative "
+                     "prompt while guidance is off), so the image could not change.")
+    elif generated is None:
+        rationale = ("No rule fired: there is no usable description of the generated image (it failed or was not "
+                     "requested), so only the basic structural checks could run, and they found nothing to change.")
     else:
         rationale = "No rule fired: no detectable discrepancy between reference and generated analyses."
+    if chosen and skipped:
+        rationale += (f" {len(skipped)} other rule(s) skipped: they would not change what the image model reads "
+                      "(already in place, past the 77-token window, or a negative prompt while guidance is off).")
     return Proposal(template_id=template, edits=chosen, rationale=rationale,
-                    used_generated_analysis=generated is not None)
+                    used_generated_analysis=generated is not None, skipped_ineffective=skipped)

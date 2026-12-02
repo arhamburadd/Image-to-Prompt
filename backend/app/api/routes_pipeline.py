@@ -28,6 +28,7 @@ from app.experiments import tracking
 from app.generation.base import GenerationParams
 from app.prompt_engine.builder import build_prompt, build_validated
 from app.prompt_engine.schema import ImageAttributes
+from app.prompt_engine.templates import TEMPLATES
 from app.refinement import controller as rc
 from app.services import pipeline, storage
 
@@ -129,6 +130,8 @@ class FromAnalysisRequest(BaseModel):
 
 @router.post("/reconstructions/{rid}/prompts/from-analysis", status_code=201)
 def prompts_from_analysis(rid: str, body: FromAnalysisRequest, db: Session = DB) -> list[dict[str, Any]]:
+    if body.template_id not in TEMPLATES:  # also for caption analyses, which would otherwise ignore it silently
+        raise HTTPException(422, f"Unknown template '{body.template_id}'. Options: {sorted(TEMPLATES)}")
     r = get_or_404(db, Reconstruction, rid)
     a = get_or_404(db, Analysis, body.analysis_id)
     if a.reconstruction_id != rid or a.image_id != r.image_id:

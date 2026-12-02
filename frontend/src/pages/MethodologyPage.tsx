@@ -12,7 +12,7 @@ export function MethodologyPage() {
             <h3>Three conditions</h3>
             <ul>
               <li><b>A · Caption only</b> — the VLM's one-sentence caption used verbatim.</li>
-              <li><b>D · Detailed prose prompt</b> — the same JSON attributes rendered as sentences (<span className="mono">natural_v1</span>).</li>
+              <li><b>D · Detailed prose prompt</b> — the same JSON attributes rendered as sentences (<span className="mono">natural_v2</span>; earlier runs: <span className="mono">natural_v1</span>).</li>
               <li><b>B · Structured prompt</b> — JSON attributes → fixed tag template → validated positive/negative prompt.</li>
               <li><b>C · Structured + refinement</b> — a refinement loop started from B. Reported as the <i>final</i> scored iteration; iteration 0 and the post-hoc <i>best</i> iteration are shown separately, the latter flagged as selection-biased.</li>
             </ul>
@@ -24,7 +24,7 @@ export function MethodologyPage() {
           <div className="prose-lab">
             <ul>
               <li><b>Stage 1 — Analysis.</b> Qwen3-VL-2B (greedy decoding) returns subject, objects, spatial relations, composition, camera angle, lighting, colours, materials, textures, background and style as JSON. Raw output is stored; unparseable output is marked failed.</li>
-              <li><b>Stage 2 — Prompting.</b> Versioned templates (structured_v1, subject_first_v1, natural_v1). Rule-based validation detects contradictions (e.g. daylight vs night), positive/negative overlap, duplicates, invalid relations and CLIP-window overflow. Only unambiguous fixes are automatic; the unfixed original is kept as the parent version.</li>
+              <li><b>Stage 2 — Prompting.</b> Versioned templates. New prompts use structured_v2 / natural_v2: most important attributes first, each thing said once, lists capped, and trimmed to fit the 75-token CLIP window (what is left out is listed). The older structured_v1, subject_first_v1 and natural_v1 render every field and often overflow; results record which template was used. Rule-based validation detects contradictions (e.g. daylight vs night), positive/negative overlap, duplicates, invalid relations and CLIP-window overflow. Only unambiguous fixes are automatic; the unfixed original is kept as the parent version.</li>
               <li><b>Stage 3 — Generation.</b> SD 1.5, SD-Turbo or SDXL via diffusers on the local inference worker (Apple MPS on this Mac, CUDA on an NVIDIA machine), with explicit seeds.</li>
               <li><b>Stage 4 — Evaluation.</b> Four independent metrics, each stored separately with its backend identifier.</li>
               <li><b>Stage 5 — Refinement.</b> Deterministic rules propose small edits; a human approves or rejects; hill-climbing from the best prompt with patience-based early stopping.</li>

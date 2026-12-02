@@ -29,7 +29,7 @@ function Studio({ r, reload }: { r: Reconstruction; reload: () => Promise<void> 
   const completed = r.analyses.filter((a) => a.status === "completed" && a.image_id === r.image.id);
   const preferred = () => (completed.filter((a) => a.mode === "structured").at(-1) ?? completed.at(-1))?.id ?? "";
   const [analysisId, setAnalysisId] = useState(preferred);
-  const [template, setTemplate] = useState("structured_v1");
+  const [template, setTemplate] = useState("structured_v2");
   const [error, setError] = useState<string | null>(null);
   const [diffA, setDiffA] = useState("");
   const [diffB, setDiffB] = useState("");
@@ -47,7 +47,7 @@ function Studio({ r, reload }: { r: Reconstruction; reload: () => Promise<void> 
   };
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[320px_1fr]">
+    <div className="grid gap-6 xl:grid-cols-[320px_1fr] [&>*]:min-w-0">
       <div className="space-y-6">
         <Card title="Build from analysis">
           {completed.length ? (
@@ -138,7 +138,7 @@ function Editor({ r, parentId, initial, template: initialTemplate, onSaved }: {
 }) {
   const sys = useApi(() => api.system(), []);
   const [attrs, setAttrs] = useState<Attributes>(initial);
-  const [template, setTemplate] = useState(initialTemplate === "caption_v1" ? "structured_v1" : initialTemplate);
+  const [template, setTemplate] = useState(initialTemplate === "caption_v1" ? "structured_v2" : initialTemplate);
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<{ original: BuiltPrompt; validated: BuiltPrompt } | null>(null);
   const [error, setError] = useState<string | null>(null);

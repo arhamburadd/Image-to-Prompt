@@ -70,7 +70,7 @@ export function PresentationPage() {
       if ((e.target as HTMLElement)?.tagName === "SELECT") return;
       if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); go(1); }
       if (["ArrowLeft", "PageUp"].includes(e.key)) go(-1);
-      if (e.key === "Escape") navigate({ pathname: "/", search });
+      if (e.key === "Escape") navigate({ pathname: "/overview", search });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -78,17 +78,17 @@ export function PresentationPage() {
 
   return (
     <div className="relative flex min-h-screen flex-col bg-[radial-gradient(ellipse_at_top,#151b3a_0%,#070a10_55%)] text-slate-100">
-      <header className="flex items-center gap-3 px-8 py-4 text-sm text-slate-400">
-        <span className="font-semibold text-slate-200">Image-to-Prompt Reconstruction</span>
-        <select className="input ml-auto w-auto max-w-sm py-1.5" value={source} onChange={(e) => { setSource(e.target.value); setSlide(0); }}>
+      <header className="flex flex-wrap items-center gap-3 px-4 py-4 text-sm text-slate-400 sm:px-8">
+        <span className="hidden font-semibold text-slate-200 sm:inline">Image-to-Prompt Reconstruction</span>
+        <select className="input ml-auto w-auto min-w-0 max-w-[70vw] py-1.5 sm:max-w-sm" value={source} onChange={(e) => { setSource(e.target.value); setSlide(0); }}>
           <option value="">Choose data source…</option>
           <optgroup label="Demo bundles (precomputed, genuine)">{bundles.data?.map((b) => <option key={b.id} value={`bundle:${b.id}`}>{b.name} · {b.id.slice(0, 15)}</option>)}</optgroup>
           <optgroup label="Live reconstructions">{recons.data?.map((r) => <option key={r.id} value={`live:${r.id}`}>{r.name}</option>)}</optgroup>
         </select>
-        <button className="btn-ghost" onClick={() => navigate({ pathname: "/", search })} title="Exit (Esc)"><X className="h-5 w-5" /></button>
+        <button className="btn-ghost" onClick={() => navigate({ pathname: "/overview", search })} title="Exit (Esc)"><X className="h-5 w-5" /></button>
       </header>
-      <main className="flex flex-1 items-center justify-center px-10 pb-6">{slides[slide]}</main>
-      <footer className="flex items-center gap-4 px-8 pb-5 text-sm text-slate-500">
+      <main className="flex flex-1 items-center justify-center px-4 pb-6 sm:px-10">{slides[slide]}</main>
+      <footer className="flex items-center gap-4 px-4 pb-5 text-sm text-slate-500 sm:px-8">
         <button className="btn-ghost" onClick={() => go(-1)} disabled={slide === 0}><ChevronLeft className="h-5 w-5" /></button>
         <div className="flex flex-1 justify-center gap-1.5">{slides.map((_, i) => <button key={i} onClick={() => setSlide(i)} className={clsx("h-1.5 rounded-full transition-all", i === slide ? "w-8 bg-accent-400" : "w-3 bg-ink-600")} />)}</div>
         <span>{view?.source ?? "no data source"}</span>
@@ -99,7 +99,7 @@ export function PresentationPage() {
 }
 
 function Title({ kicker, children }: { kicker?: string; children: React.ReactNode }) {
-  return <div className="mb-8">{kicker && <p className="mb-2 text-sm font-semibold uppercase tracking-[0.2em] text-accent-300">{kicker}</p>}<h2 className="text-4xl font-semibold tracking-tight text-white">{children}</h2></div>;
+  return <div className="mb-8">{kicker && <p className="mb-2 text-sm font-semibold uppercase tracking-[0.2em] text-accent-300">{kicker}</p>}<h2 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">{children}</h2></div>;
 }
 
 function NotRun({ status }: { status: string }) {
@@ -109,10 +109,10 @@ function NotRun({ status }: { status: string }) {
 
 function buildSlides(view: View | null): React.ReactNode[] {
   const intro = (
-    <div className="max-w-5xl text-center">
+    <div className="w-full max-w-5xl text-center">
       <p className="mb-4 text-sm font-semibold uppercase tracking-[0.25em] text-accent-300">Research demonstration</p>
-      <h1 className="bg-gradient-to-br from-white to-slate-400 bg-clip-text text-6xl font-semibold tracking-tight text-transparent">Image-to-Prompt Reconstruction</h1>
-      <p className="mx-auto mt-6 max-w-3xl text-2xl leading-relaxed text-slate-300">Can a vision-language model describe an image well enough that a diffusion model regenerates it?</p>
+      <h1 className="bg-gradient-to-br from-white to-slate-400 bg-clip-text text-4xl font-semibold tracking-tight text-transparent sm:text-6xl">Image-to-Prompt Reconstruction</h1>
+      <p className="mx-auto mt-6 max-w-3xl text-lg leading-relaxed text-slate-300 sm:text-2xl">Can a vision-language model describe an image well enough that a diffusion model regenerates it?</p>
       <p className="mt-10 text-base text-slate-500">→ to advance · Esc to exit</p>
     </div>
   );

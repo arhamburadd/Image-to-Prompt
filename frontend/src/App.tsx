@@ -1,4 +1,4 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { ActiveReconstructionProvider } from "./hooks/useActiveReconstruction";
 import { AppLayout } from "./layouts/AppLayout";
 import { AnalysisPage } from "./pages/AnalysisPage";
@@ -8,6 +8,7 @@ import { ExperimentsPage } from "./pages/ExperimentsPage";
 import { FindingsPage } from "./pages/FindingsPage";
 import { FinetunePage } from "./pages/FinetunePage";
 import { GenerationPage } from "./pages/GenerationPage";
+import { GuidedPage } from "./pages/GuidedPage";
 import { MethodologyPage } from "./pages/MethodologyPage";
 import { NewReconstructionPage } from "./pages/NewReconstructionPage";
 import { OverviewPage } from "./pages/OverviewPage";
@@ -19,9 +20,10 @@ export default function App() {
   return (
     <ActiveReconstructionProvider>
       <Routes>
+        <Route index element={<GuidedPage />} />
         <Route path="/present" element={<PresentationPage />} />
         <Route element={<AppLayout />}>
-          <Route index element={<OverviewPage />} />
+          <Route path="/overview" element={<OverviewPage />} />
           <Route path="/new" element={<NewReconstructionPage />} />
           <Route path="/analysis" element={<AnalysisPage />} />
           <Route path="/prompts" element={<PromptStudioPage />} />
@@ -33,8 +35,8 @@ export default function App() {
           <Route path="/findings" element={<FindingsPage />} />
           <Route path="/finetune" element={<FinetunePage />} />
           <Route path="/methodology" element={<MethodologyPage />} />
-          <Route path="*" element={<OverviewPage />} />
         </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </ActiveReconstructionProvider>
   );

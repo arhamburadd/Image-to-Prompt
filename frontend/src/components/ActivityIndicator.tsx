@@ -17,7 +17,7 @@ export function ActivityIndicator() {
   }
   const pct = job ? Math.round(job.progress * 100) : 0;
   return (
-    <Link to={{ pathname: "/", search }} className="flex min-w-0 items-center gap-2 rounded-lg border border-accent-500/30 bg-accent-500/10 px-2.5 py-1 text-xs text-accent-200"
+    <Link to={{ pathname: "/overview", search }} className="flex min-w-0 items-center gap-2 rounded-lg border border-accent-500/30 bg-accent-500/10 px-2.5 py-1 text-xs text-accent-200"
       title="Job queue (Overview)" aria-live="polite">
       <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
       {job ? (

@@ -28,8 +28,8 @@ function GenBody({ r, reload }: { r: Reconstruction; reload: () => Promise<void>
   const [condition, setCondition] = useState("");
   const [error, setError] = useState<string | null>(null);
   const captions = r.prompt_versions.filter((p) => p.source === "caption");
-  const detailed = r.prompt_versions.filter((p) => p.source !== "caption" && p.template_id === "natural_v1");
-  const structured = r.prompt_versions.filter((p) => p.source !== "caption" && p.template_id !== "natural_v1");
+  const detailed = r.prompt_versions.filter((p) => p.source !== "caption" && p.template_id.startsWith("natural"));
+  const structured = r.prompt_versions.filter((p) => p.source !== "caption" && !p.template_id.startsWith("natural"));
   const [capId, setCapId] = useState(captions.at(-1)?.id ?? "");
   const [detId, setDetId] = useState(detailed.at(-1)?.id ?? "");
   const [strId, setStrId] = useState(structured.filter((p) => p.source === "validated").at(-1)?.id ?? structured.at(-1)?.id ?? "");
@@ -40,7 +40,7 @@ function GenBody({ r, reload }: { r: Reconstruction; reload: () => Promise<void>
     if (!latestStructured) return;
     setError(null);
     try {
-      const pvs = await api.promptsFromAnalysis(r.id, latestStructured.id, "natural_v1");
+      const pvs = await api.promptsFromAnalysis(r.id, latestStructured.id, "natural_v2");
       setDetId(pvs.at(-1)!.id);
       await reload();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -104,12 +104,12 @@ function GenBody({ r, reload }: { r: Reconstruction; reload: () => Promise<void>
                     <option value="">— none —</option>{captions.map((p) => <option key={p.id} value={p.id}>{versionLabel(p)}</option>)}
                   </select>
                 </Field>
-                <Field label="D · Detailed prose prompt" hint="natural_v1 template over the same structured analysis">
+                <Field label="D · Detailed prose prompt" hint="natural_v2 (or older natural_v1) template over the same structured analysis">
                   <div className="flex gap-1.5">
                     <select className="input" value={detId} onChange={(e) => setDetId(e.target.value)}>
                       <option value="">— none —</option>{detailed.map((p) => <option key={p.id} value={p.id}>{versionLabel(p)}</option>)}
                     </select>
-                    {latestStructured && <button className="btn-secondary shrink-0 px-2.5 text-xs" onClick={makeDetailed} title="Build a detailed prose prompt (natural_v1) from the latest structured analysis">Create</button>}
+                    {latestStructured && <button className="btn-secondary shrink-0 px-2.5 text-xs" onClick={makeDetailed} title="Build a detailed prose prompt (natural_v2) from the latest structured analysis">Create</button>}
                   </div>
                 </Field>
                 <Field label="B · Structured prompt">

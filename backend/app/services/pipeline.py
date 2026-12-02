@@ -141,7 +141,8 @@ def prompts_from_analysis(db: Session, recon: Reconstruction, analysis: Analysis
 def edited_version(db: Session, recon: Reconstruction, parent: PromptVersion | None, attributes: ImageAttributes,
                    template_id: str, note: str, source: str = "edited", positive_override: str | None = None,
                    negative_override: str | None = None) -> PromptVersion:
-    built = build_prompt(attributes, template_id)
+    # caption_v1 is built from the caption text itself, so an edited caption arrives as positive_override.
+    built = build_prompt(attributes, template_id, caption=positive_override if template_id == "caption_v1" else None)
     if positive_override is not None or negative_override is not None:
         # Free-text edits are kept verbatim; validation re-runs against the overridden text.
         from app.prompt_engine.builder import validate

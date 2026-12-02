@@ -43,11 +43,43 @@ def test_proposer_uses_generated_analysis_discrepancies():
     assert ("add", "extra_positive", "photorealistic") in ops
     p_styled = propose(ref, ref.model_copy(update={"art_style": "anime"}), "structured_v1", gen, set(), 10)
     assert ("replace", "art_style", "photograph") in {(e.op, e.field, e.value) for e in p_styled.edits}
-    assert ("move_front", "secondary_objects", "brick wall") in ops
+    # "brick wall" is already the first secondary object, so moving it to the front would not change the prompt.
+    assert ("move_front", "secondary_objects", "brick wall") in {(e.op, e.field, e.value) for e in p.skipped_ineffective}
+    assert ("move_front", "secondary_objects", "potted plant") in ops
     assert ("add", "extra_negative", "dog") in ops
     assert p.used_generated_analysis
     new = apply_edits(ref, p.edits)
-    assert "dog" in new.extra_negative and new.secondary_objects[0] == "brick wall"
+    assert "dog" in new.extra_negative and new.secondary_objects[0] == "potted plant"
+
+
+def test_proposer_skips_edits_past_the_clip_window():
+    # Long prompt: the trailing texture and any appended extra_positive fall past what CLIP reads.
+    long = ImageAttributes(**FIXTURE_ATTRIBUTES).model_copy(update={
+        "secondary_objects": ["brick wall", "potted plant", "wooden bench", "street lamp", "parked scooter"],
+        "lighting": "soft diffuse overcast daylight from the upper left with gentle shadows",
+        "colors": ["red", "terracotta", "olive green", "charcoal grey", "cream"],
+        "textures": ["rough brick", "glossy paint", "metallic"]})
+    gen = ImageAttributes(subject="a bicycle", secondary_objects=["brick wall", "potted plant", "wooden bench",
+                          "street lamp", "parked scooter"], colors=["red", "terracotta", "olive green", "charcoal grey",
+                          "cream"], lighting=long.lighting, art_style="photograph")
+    p = propose(long, long, "natural_v1", gen, excluded=set(), max_edits=10)
+    assert p.proposer == "rules_v2"
+    skipped = {(e.op, e.field, e.value) for e in p.skipped_ineffective}
+    assert ("remove", "textures", "metallic") in skipped  # v1 proposed this and regenerated an identical image
+    assert not any(e.op == "remove" and e.value == "metallic" for e in p.edits)
+
+
+def test_proposer_skips_negative_edits_when_guidance_is_off():
+    # Stress-test finding: with SD-Turbo (guidance 0) the negative prompt is never used, so "add extra_negative"
+    # edits produced pixel-identical iterations.
+    ref = ImageAttributes(**FIXTURE_ATTRIBUTES)
+    gen = ImageAttributes(subject="a red bicycle", secondary_objects=["brick wall", "potted plant", "dog"],
+                          colors=ref.colors, lighting=ref.lighting, art_style=ref.art_style)
+    with_cfg = propose(ref, ref, "structured_v1", gen, excluded=set(), negative_prompt_used=True)
+    no_cfg = propose(ref, ref, "structured_v1", gen, excluded=set(), negative_prompt_used=False)
+    assert ("add", "extra_negative", "dog") in {(e.op, e.field, e.value) for e in with_cfg.edits}
+    assert ("add", "extra_negative", "dog") in {(e.op, e.field, e.value) for e in no_cfg.skipped_ineffective}
+    assert not any(e.field == "extra_negative" for e in no_cfg.edits)
 
 
 def test_proposer_respects_exclusions_and_reports_no_change():
@@ -82,6 +114,18 @@ def _drive_generation_and_score(client, token, score):
                            headers=W(token)).status_code == 200
 
 
+def test_propose_waits_for_the_generated_image_description(client, recon, worker_token):
+    # Owner report: clicking "Propose next" before the generated image was described gave "Nothing left to try. No rule
+    # fired: no detectable discrepancy" — the comparison had simply not been possible yet.
+    _, pvs = manual_prompts(client, recon["id"])
+    s = client.post(f"/api/reconstructions/{recon['id']}/refinement", json={
+        "base_prompt_version_id": pvs[1]["id"], "params": {"model_key": "sd_turbo", "seed": 3}}).json()
+    _drive_generation_and_score(client, worker_token, 0.6)  # leaves the generated-image analysis job queued
+    r = client.post(f"/api/refinement/{s['id']}/propose", json={})
+    assert r.status_code == 422 and "Still describing the generated image" in r.text
+    assert len(client.get(f"/api/refinement/{s['id']}").json()["iterations"]) == 1
+
+
 def test_refinement_session_lifecycle(client, recon, worker_token):
     rid = recon["id"]
     _, pvs = manual_prompts(client, rid)
@@ -102,14 +146,11 @@ def test_refinement_session_lifecycle(client, recon, worker_token):
     assert ("clip_b32", "optimization") in roles and ("clip_l14", "evaluation") in roles
     assert ("clip_b32", "evaluation") not in roles
 
-    s = client.post(f"/api/refinement/{s['id']}/propose", json={"max_edits": 2}).json()
-    prop = s["iterations"][-1]
-    assert prop["status"] == "proposed"
-    # Prompt already matches the reference analysis and no generated-image analysis exists: the proposer
-    # must say so rather than invent edits, and an empty proposal cannot be approved.
-    assert prop["proposal"]["edits"] == [] and "No rule fired" in prop["proposal"]["rationale"]
-    assert client.post(f"/api/refinement/iterations/{prop['id']}/approve", json={}).status_code == 422
-    assert client.post(f"/api/refinement/iterations/{prop['id']}/reject", json={}).status_code == 200
+    # Prompt already matches the reference analysis and no generated-image analysis exists: the proposer must say so
+    # rather than invent edits, and no empty (un-approvable, endlessly re-proposed) iteration is created.
+    r = client.post(f"/api/refinement/{s['id']}/propose", json={"max_edits": 2})
+    assert r.status_code == 422 and "Nothing left to try" in r.text and "No rule fired" in r.text
+    assert len(client.get(f"/api/refinement/{s['id']}").json()["iterations"]) == 1
 
 
 def test_refinement_approve_reject_and_early_stop(client, recon, worker_token):
@@ -249,6 +290,14 @@ def test_structured_parse_handles_chatter_and_aliases():
     a = parse_structured_output(text)
     assert a.subject == "a cat {sitting}" and a.colors == ["orange", "white"] and a.art_style == "photo"
     assert len(a.spatial_relationships) == 1
+
+
+def test_structured_parse_flattens_nested_field_objects():
+    from app.analysis.base import parse_structured_output
+
+    # Shape seen from Qwen3-VL-2B: a multi-part text field answered as an object.
+    text = '{"subject": "a cup", "composition": {"where": "left", "how much": "a third", "empty space": ""}}'
+    assert parse_structured_output(text).composition == "left, a third"
 
 
 def test_openai_compatible_provider_request_shape(monkeypatch):

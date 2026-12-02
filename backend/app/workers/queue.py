@@ -39,6 +39,14 @@ def register_worker(db: Session, name: str, capabilities: dict[str, Any] | None 
     token = "pew_" + secrets.token_urlsafe(32)
     w = Worker(name=name[:128], token_hash=hash_token(token), capabilities=capabilities or {})
     db.add(w)
+    # A worker re-registering under the same name (the local worker does on every app start) means its previous
+    # process is gone: expire the leases it still holds so its interrupted jobs are re-queued on the next claim
+    # instead of waiting out the full lease (5 min). requeue_expired keeps the attempt counting and the hooks.
+    previous = select(Worker.id).where(Worker.name == w.name)
+    now = utcnow()
+    for job in db.scalars(select(Job).where(Job.status == "running", Job.worker_id.in_(previous))):
+        job.lease_expires_at = now - timedelta(seconds=1)
+        job.progress_message = "Interrupted: the worker restarted"
     db.commit()
     return w, token
 

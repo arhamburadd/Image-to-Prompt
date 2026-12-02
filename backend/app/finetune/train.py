@@ -200,7 +200,9 @@ def run(a: argparse.Namespace) -> int:
         with memory.PeakSampler(interval=0.5) as mem:
             mhash = card["manifest_sha256"]
             cdir = D.DATA_DIR / "cache" / a.base
-            train_cache = build_cache(train_items, D.RAW_DIR, repo, dev, cdir / f"train_{mhash['train'][:12]}.pt",
+            # A truncated (--max-train-items) cache gets its own file so a later full run never reuses it.
+            suffix = f"_{len(train_items)}" if a.max_train_items else ""
+            train_cache = build_cache(train_items, D.RAW_DIR, repo, dev, cdir / f"train_{mhash['train'][:12]}{suffix}.pt",
                                       progress=lambda m: _atomic_json(rdir / "status.json", status | {"message": m}))
             if a.max_train_items:
                 train_cache = {k: v[:a.max_train_items] for k, v in train_cache.items()}

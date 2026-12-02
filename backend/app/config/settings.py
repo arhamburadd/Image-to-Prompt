@@ -1,6 +1,7 @@
 """Application settings, loaded from environment variables (prefix ``PE_``) or ``backend/.env``."""
 from __future__ import annotations
 
+import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -47,7 +48,7 @@ class Settings(BaseSettings):
     worker_idle_unload_s: int = 300  # unload models after this many idle seconds (0 = never)
     strict_memory_check: bool = False  # refuse to load a model when free memory < estimate + margin
     memory_margin_gb: float = 1.0
-    local_worker_name: str = "local-mac"
+    local_worker_name: str = {"darwin": "local-mac", "win32": "local-windows"}.get(sys.platform, "local")
 
     @property
     def originals_dir(self) -> Path:

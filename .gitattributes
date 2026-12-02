@@ -1,0 +1,6 @@
+# Research artifacts are hashed byte-for-byte (dataset_card.json → manifest_sha256), so they must keep LF line
+# endings on every platform. Without this, Windows checkouts with core.autocrlf=true get CRLF and the hashes break.
+*.jsonl text eol=lf
+experiments/**/*.json text eol=lf
+*.safetensors binary
+*.sh text eol=lf

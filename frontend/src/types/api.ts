@@ -71,7 +71,7 @@ export interface Iteration {
   optimization_score: number | null; decided_at: string | null; created_at: string;
   proposal: {
     baseline?: boolean; edits: Edit[]; rationale: string; proposer?: string; template_id?: string;
-    used_generated_analysis?: boolean; base_iteration?: number; rejection_reason?: string;
+    used_generated_analysis?: boolean; base_iteration?: number; rejection_reason?: string; skipped_ineffective?: Edit[];
     proposed_edits?: Edit[]; approved_edit_indices?: number[];
   } | null;
 }
@@ -134,6 +134,7 @@ export interface SystemInfo {
   local_vlm_cached?: Record<string, boolean | null>;
   lora_adapters?: { id: string; base_model: string | null; steps?: number; rank?: number; evaluated: boolean }[];
   models: ModelSpec[]; metrics: MetricInfo[]; templates: { id: string; description: string }[];
+  analysis_instruction_version?: string;
   jobs: Record<string, number>; workers: WorkerInfo[]; gpu_worker_online: boolean;
   worker_registration_enabled: boolean; code: { git_commit: string | null; git_dirty: boolean | null; source_sha256: string };
 }

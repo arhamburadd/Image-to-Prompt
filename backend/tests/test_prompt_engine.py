@@ -119,3 +119,47 @@ def test_caption_template():
 def test_attribute_coercion():
     a = ImageAttributes(colors="red, blue , ", lighting=["soft", "warm"], subject=None)
     assert a.colors == ["red", "blue"] and a.lighting == "soft, warm" and a.subject == ""
+
+
+# ------------------------------------------------------------------------------------------- v2 "fit" templates
+def long_attrs():
+    # Shape seen from Qwen3-VL-2B on a real photo: 8 colours, the table named three times, 100+ tokens with v1.
+    return attrs(subject="fruit bowl", secondary_objects=["a wooden table", "a green leafy plant", "a beige cloth"],
+                 spatial_relationships=[{"subject": "fruit bowl", "relation": "on", "object": "wooden table"},
+                                        {"subject": "fruit bowl", "relation": "next to", "object": "green leafy plant"}],
+                 composition="centered, fills the frame, surrounded by empty space", camera_angle="top-down",
+                 lighting="even, from above", background="wooden table with a green plant and a beige cloth",
+                 colors=["red", "green", "orange", "white", "blue", "pink", "yellow", "purple"],
+                 materials=["plastic", "wood", "cloth"], textures=["smooth", "crisp", "glossy", "natural"])
+
+
+def test_v2_templates_fit_the_clip_window_and_report_what_was_left_out():
+    verbose = long_attrs().model_copy(update={  # sentences, as v3 analyses produced: cannot fit even de-duplicated
+        "composition": "the bowl sits in the lower left of the frame and fills about a third of it, surrounded by space",
+        "lighting": "soft diffuse daylight from a large window on the upper left, casting gentle long shadows"})
+    for tid in ("structured_v2", "natural_v2"):
+        _, v = build_validated(verbose, tid)
+        assert approx_clip_tokens(v.positive) <= 70
+        assert not any(i.code == "length.clip_window" for i in v.validation.issues)
+        trimmed = [i for i in v.validation.issues if i.code == "length.trimmed"]
+        assert v.dropped_segments and trimmed and trimmed[0].severity == "info"
+    _, v1 = build_validated(long_attrs(), "structured_v1")
+    assert any(i.code == "length.clip_window" for i in v1.validation.issues)  # v1 unchanged: still overflows
+
+
+def test_v2_says_each_thing_once():
+    _, v = build_validated(long_attrs(), "structured_v2")
+    p = v.positive.lower()
+    assert p.count("wooden table") == 1          # object and "on wooden table" are covered by the background
+    assert p.count("fruit bowl") == 1            # relations do not repeat the subject noun
+    assert "next to green leafy plant" in p      # ...but keep the relation itself
+    assert "purple" not in p                     # colour list capped at 4
+    assert p.index("centered") < p.index("color palette")  # layout before colours (priority order)
+
+
+def test_v1_templates_are_byte_identical_to_before():
+    # Earlier results must stay reproducible: v1 output for the standard fixture is pinned here.
+    bp = build_prompt(attrs(), "structured_v1")
+    assert bp.positive == ("photograph, a red bicycle, brick wall, potted plant, red bicycle in front of brick wall, "
+                           "centered subject, eye level, soft daylight, red, terracotta color palette, steel, brick, "
+                           "rough, background: an old brick wall")

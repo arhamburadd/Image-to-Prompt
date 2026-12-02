@@ -32,7 +32,7 @@ export function FinetunePage() {
         </Notice>
       </div>
       <div className="grid gap-6 xl:grid-cols-[380px_1fr]">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <DatasetCard data={ds.data} />
           <Card title="Runs" subtitle="Training runs are never overwritten; each keeps its config, logs and adapter." pad={false}>
             {!runs.data ? <div className="p-5"><Spinner /></div> : runs.data.length === 0 ? <div className="p-5"><Empty title="No runs yet">Start one with the command below.</Empty></div> : (
@@ -107,7 +107,9 @@ function RunRow({ r, active, onClick }: { r: FinetuneRun; active: boolean; onCli
 
 function RunDetail({ id }: { id: string }) {
   const q = useApi(() => api.finetuneRun(id), [id], { pollMs: 5000, shouldPoll: (r) => RUNNING.has(r.status.state) });
-  const ev = useApi(() => api.finetuneEval(id).catch(() => null), [id, q.data?.evaluation?.created_at]);
+  // Only runs that have been evaluated have results; asking for the others is a guaranteed 404.
+  const evaluatedAt = q.data?.evaluation?.created_at;
+  const ev = useApi(evaluatedAt ? () => api.finetuneEval(id).catch(() => null) : null, [id, evaluatedAt]);
   const r = q.data;
   if (!r) return <Spinner />;
   const s = r.status;

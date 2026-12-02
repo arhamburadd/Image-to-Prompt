@@ -3,8 +3,10 @@
 The same code runs on Windows: the device layer picks **CUDA** when an NVIDIA GPU is available and **CPU**
 otherwise (Apple MPS is macOS-only). Nothing in this guide changes the system Python.
 
-> These PowerShell scripts were written on macOS and could not be executed there; they use only standard cmdlets.
-> If a step fails, the equivalent commands are listed under "Manual setup".
+> **Verified 2026-11-17** on Windows 11, AMD Ryzen 9 8940HX, 15 GB RAM, RTX 5060 Laptop GPU (8 GB, driver 621.01):
+> `setup_windows.ps1` and `test.ps1` ran unchanged (uv 0.13.8, Python 3.12, torch 2.11.0+cu128, 77 tests pass);
+> `verify_inference.py` passes all 8 steps on CUDA; LoRA evaluation and a short LoRA training run work on CUDA
+> (training: 2.8 s/step, 1.9 GB peak VRAM). If a step fails, the equivalent commands are under "Manual setup".
 
 ## 1. Prerequisites
 
@@ -43,7 +45,9 @@ powershell -ExecutionPolicy Bypass -File scripts\dev.ps1             # API :8000
 powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 -Port 8010  # if port 8000 is taken
 ```
 
-Open http://localhost:5173. Three windows open (API, dashboard, worker); close them to stop.
+Open http://localhost:5173: a guided workflow (upload → description → three prompts recreate the photo → side-by-side
+comparison). The full research dashboard is under **Advanced tools** (`/overview`). How to use it and how it works:
+[USER_GUIDE.md](USER_GUIDE.md). Three windows open (API, dashboard, worker); close them to stop.
 
 Checks:
 
@@ -75,6 +79,7 @@ cd backend
 
 | GPU | Expectation |
 |---|---|
+| RTX 5060 Laptop, 8 GB (measured) | SDXL (`download_models.py --only sdxl`, ~7 GB) runs with automatic CPU offload: ~35–40 s per 1344×768 / 1024² image at 30 steps, 5.6 GB peak VRAM. It is the guided page's "Best quality" option and is far better than SD 1.5 for stylised references. |
 | RTX with ≥ 8 GB VRAM | All models run; one model family is kept on the GPU at a time. LoRA training (bf16 UNet, batch 1, gradient checkpointing) is expected to fit in 8 GB but has only been measured on Apple Silicon. |
 | RTX with 4–6 GB | Use SD-Turbo; SD 1.5 should fit; Qwen3-VL-2B (≈4.5 GB bf16) is tight. |
 | CPU only | Everything works but slowly (minutes per image with SD 1.5; SD-Turbo is the practical choice). Training on CPU is not practical. |
@@ -98,6 +103,9 @@ npm ci
 | `running scripts is disabled on this system` | Use `powershell -ExecutionPolicy Bypass -File ...` as shown. |
 | `doctor` says CPU on an NVIDIA machine | The CPU wheel was installed; rerun the CUDA install line from "Manual setup". |
 | `UnicodeEncodeError` in a console | `$env:PYTHONUTF8="1"` (the scripts set it; the app also replaces unencodable characters). |
-| Port 8000 in use | `scripts\dev.ps1 -Port 8010`. |
+| Port 8000 in use | `scripts\dev.ps1 -Port 8010` (Docker Desktop / WSL hold 8000 by default). |
+| `huggingface_hub ... does not support symlinks` warning | Harmless: the cache stores copies instead of links. Enable Windows Developer Mode to silence it. |
+| Dataset manifest hashes differ from `dataset_card.json` | A checkout made before `.gitattributes` existed has CRLF line endings; re-clone, or restore the files from git. |
+| Little free RAM (WSL `vmmemWSL`, browsers) | Qwen3-VL needs ~4.5 GB; quit Docker Desktop / WSL (`wsl --shutdown`) before long runs. |
 | `CUDA out of memory` | Close other GPU apps, use SD-Turbo / 512×512; the worker unloads all models after an OOM and retries. |
 | Long jobs stall when the laptop sleeps | Training, evaluation and worker jobs request "system required" from Windows while running; plug the laptop in. |

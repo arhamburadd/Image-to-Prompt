@@ -19,6 +19,7 @@ from PIL import Image as PILImage
 from app.analysis.base import (
     CAPTION_INSTRUCTION,
     STRUCTURED_INSTRUCTION,
+    STRUCTURED_INSTRUCTION_VERSION,
     AnalysisMode,
     AnalysisOutput,
     Availability,
@@ -136,6 +137,8 @@ class QwenVLRunner:
                    "max_new_tokens": max_new_tokens, "generated_tokens": int(trimmed.shape[1]),
                    "input_tokens": int(inputs["input_ids"].shape[1]), "image_size_original": original,
                    "image_size_model_input": list(img.size), "max_image_side": self.max_image_side}
+        if mode == "structured":
+            runtime["instruction_version"] = STRUCTURED_INSTRUCTION_VERSION
         if self.device == "cuda":
             runtime["gpu"] = self.torch.cuda.get_device_name(0)
         return _parse("qwen3vl_local", self.model_id, mode, text, t0, runtime)
@@ -191,7 +194,10 @@ class OpenAICompatibleProvider(VLMProvider):
         r = httpx.post(f"{self.base_url}/chat/completions", json=body, headers=self._headers(), timeout=self.timeout)
         r.raise_for_status()
         text = r.json()["choices"][0]["message"]["content"] or ""
-        return _parse(self.name, self._model, mode, text, t0, {"endpoint": self.base_url, "temperature": 0})
+        runtime: dict[str, Any] = {"endpoint": self.base_url, "temperature": 0}
+        if mode == "structured":
+            runtime["instruction_version"] = STRUCTURED_INSTRUCTION_VERSION
+        return _parse(self.name, self._model, mode, text, t0, runtime)
 
 
 class HFRouterProvider(OpenAICompatibleProvider):
